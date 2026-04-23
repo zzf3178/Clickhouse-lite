@@ -1,0 +1,39 @@
+# Git metadata
+.git
+.gitignore
+.gitattributes
+
+# Specification files
+.specify
+
+# Documentation (only needed for development)
+docs/
+*.md
+!Dockerfile
+
+# Test files (not needed in image)
+tests/
+*.test
+*.spec
+
+# Temporary files
+*.tmp
+*.swp
+*.swo
+*~
+
+# Build artifacts (in workspace)
+build/
+dist/
+
+# IDE files
+.vscode/
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Docker files (exclude from build context)
+.dockerignore
