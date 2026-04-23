@@ -1,13 +1,13 @@
 # Multi-stage build for minimal ClickHouse image for log analysis
 # Target size: ≤250MB
 # ClickHouse version: 25.8.18
-# Base image: Alpine 3.21
+# Base image: Alpine 3.22.0
 
 # =============================================================================
 # Stage 1: Builder
 # Compiles ClickHouse with minimal features
 # =============================================================================
-FROM alpine:3.21 AS builder
+FROM alpine:3.22.0 AS builder
 
 # Install build dependencies
 RUN apk add --no-cache \
@@ -63,7 +63,7 @@ RUN git clone --branch v25.8.18 --depth 1 https://github.com/ClickHouse/ClickHou
 # Stage 2: Filter
 # Copies only essential dependencies and strips binaries
 # =============================================================================
-FROM alpine:3.21 AS filter
+FROM alpine:3.22.0 AS filter
 
 # Install runtime-only dependencies (no build tools)
 RUN apk add --no-cache \
@@ -95,7 +95,7 @@ RUN cd /clickhouse && \
 # Stage 3: Runtime
 # Creates minimal runtime image
 # =============================================================================
-FROM alpine:3.21 AS runtime
+FROM alpine:3.22.0 AS runtime
 
 # Install ONLY essential runtime libraries
 RUN apk add --no-cache \
