@@ -10,7 +10,7 @@
 FROM alpine:3.22.0 AS builder
 
 # Install build dependencies
-RUN apk add --no-cache \
+RUN --network=host apk add --no-cache \
     build-base \
     cmake \
     gcc \
@@ -31,7 +31,7 @@ RUN apk add --no-cache \
 WORKDIR /build
 
 # Clone and build ClickHouse 25.8.18
-RUN git clone --branch v25.8.18 --depth 1 https://github.com/ClickHouse/ClickHouse.git && \
+RUN --network=host git clone --branch v25.8.18 --depth 1 https://github.com/ClickHouse/ClickHouse.git && \
     cd ClickHouse && \
     mkdir -p build && cd build && \
     cmake .. \
@@ -66,7 +66,7 @@ RUN git clone --branch v25.8.18 --depth 1 https://github.com/ClickHouse/ClickHou
 FROM alpine:3.22.0 AS filter
 
 # Install runtime-only dependencies (no build tools)
-RUN apk add --no-cache \
+RUN --network=none apk add --no-cache \
     libstdc++ \
     libgcc \
     libzstd \
@@ -98,7 +98,7 @@ RUN cd /clickhouse && \
 FROM alpine:3.22.0 AS runtime
 
 # Install ONLY essential runtime libraries
-RUN apk add --no-cache \
+RUN --network=none apk add --no-cache \
     libstdc++ \
     libgcc \
     libzstd \
