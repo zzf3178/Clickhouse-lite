@@ -1,0 +1,22 @@
+# Base image with ClickHouse source code and all submodules
+# This avoids re-downloading submodules on every build
+FROM alpine:3.22.0
+
+# Install git for potential submodule updates
+RUN apk add --no-cache git
+
+# Copy ClickHouse source code with submodules
+COPY ClickHouse/ /build/ClickHouse
+
+# Set working directory
+WORKDIR /build/ClickHouse
+
+# Verify submodules are present
+RUN echo "ClickHouse source copied" && \
+    echo "Contrib directory size:" && \
+    du -sh contrib/ && \
+    echo "Submodule count:" && \
+    ls -1 contrib/ | wc -l
+
+LABEL description="Alpine 3.22.0 with ClickHouse source code and submodules"
+LABEL version="1.0"

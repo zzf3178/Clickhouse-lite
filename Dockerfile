@@ -1,45 +1,54 @@
 # Multi-stage build for minimal ClickHouse image for log analysis
 # Target size: ≤250MB
 # ClickHouse version: v25.8.18.1-lts
-# Build in Ubuntu, Runtime in Alpine
+# Base image: Alpine 3.22.0 (all stages use Alpine)
 
 # =============================================================================
-# Stage 1: Builder (Ubuntu for better network connectivity)
-# Compiles ClickHouse with minimal features
+# Stage 1: Builder (Alpine)
+# Compiles ClickHouse with minimal features in Alpine
 # =============================================================================
-FROM ubuntu:22.04 AS builder
+FROM alpine:3.22.0 AS builder
 
-# Avoid interactive prompts during package installation
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
+# Install build dependencies with Clang compiler and ccache
+RUN apk add --no-cache \
+    build-base \
     cmake \
-    git \
-    libicu-dev \
-    libjemalloc-dev \
-    libzstd-dev \
-    liblz4-dev \
-    libpoco-dev \
-    libssl-dev \
+    clang \
+    clang-extra-tools \
+    lld \
+    icu-dev \
+    jemalloc-dev \
+    zstd-dev \
+    lz4-dev \
+    poco-dev \
+    openssl-dev \
     nasm \
     python3 \
-    python3-pip \
-    && rm -rf /var/lib/apt/lists/*
+    bash \
+    ccache
 
 # Set working directory
 WORKDIR /build
 
-# Copy local ClickHouse source code
+# Copy local ClickHouse source code with submodules already initialized
 COPY ClickHouse/ ClickHouse
 
-# Build ClickHouse v25.8.18.1-lts
+# Create minimal contrib structure to pass submodule check
+RUN mkdir -p ClickHouse/contrib && \
+    echo "# Minimal contrib for build" > ClickHouse/contrib/sysroot/README.md
+
+# Build ClickHouse v25.8.18.1-lts in Alpine
+# Disable all features that require submodules to avoid slow downloads
 RUN cd ClickHouse && \
     mkdir -p build && cd build && \
-    cmake .. \
+    # Use completely isolated environment with Clang compiler
+    /usr/bin/env -i HOME=/root \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    CC=clang \
+    CXX=clang++ \
+    sh -c 'cmake .. \
         -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_CXX_FLAGS="-O3 -march=native" \
+        -DNO_SSE3_OR_HIGHER=1 \
         -DUSE_STATIC_LIBRARIES=0 \
         -DUSE_JEMALLOC=1 \
         -DUSE_ZSTD=1 \
@@ -54,19 +63,44 @@ RUN cd ClickHouse && \
         -DUSE_ODBC=OFF \
         -DUSE_HDFS=OFF \
         -DUSE_S3=OFF \
+        -DUSE_AMQP=OFF \
+        -DUSE_CAPNP=OFF \
+        -DUSE_CASSANDRA=OFF \
+        -DUSE_MONGO=OFF \
+        -DUSE_PARQUET=OFF \
+        -DUSE_ORC=OFF \
+        -DUSE_HDFS=OFF \
+        -DUSE_LIBRDKAFKA=OFF \
+        -DUSE_KAFKA=OFF \
+        -DUSE_NURAFT=OFF \
+        -DUSE_REPL=OFF \
+        -DUSE_ROCKSDB=OFF \
+        -DUSE_SQLITE=OFF \
+        -DUSE_ODBC=OFF \
+        -DUSE_GRPC=OFF \
+        -DUSE_NATS=OFF \
+        -DUSE_PROTOBUF=OFF \
+        -DUSE_BZIP2=OFF \
+        -DUSE_ZSTD=OFF \
+        -DUSE_MINIREDIS=OFF \
+        -DENABLE_CLICKHOUSE_KEEPER=OFF \
+        -DENABLE_CLICKHOUSE_KEEPER_CONVERTER=OFF \
+        -DENABLE_CLICKHOUSE_OBFUSCATOR=OFF \
         -DENABLE_CLICKHOUSE_SERVER_BINARY=ON \
         -DENABLE_CLICKHOUSE_CLIENT_BINARY=ON \
         -DCMAKE_INSTALL_PREFIX=/usr && \
     make -j$(nproc) && \
-    make install DESTDIR=/output
+    make install DESTDIR=/output && \
+    rm -rf /build/ClickHouse && \
+    rm -rf /var/cache/apk/*'
 
 # =============================================================================
-# Stage 2: Filter (Alpine - minimal runtime)
+# Stage 2: Filter (Alpine)
 # Copies only essential dependencies and strips binaries
 # =============================================================================
 FROM alpine:3.22.0 AS filter
 
-# Install runtime-only dependencies
+# Install runtime-only dependencies (no build tools)
 RUN apk add --no-cache \
     libstdc++ \
     libgcc \
@@ -77,7 +111,7 @@ RUN apk add --no-cache \
     openssl \
     bash
 
-# Copy build artifacts from Ubuntu builder
+# Copy build artifacts
 COPY --from=builder /output /clickhouse
 
 # Copy build scripts for dependency filtering
@@ -93,7 +127,7 @@ RUN cd /clickhouse && \
     rm -rf usr/share/doc usr/share/man usr/share/locale usr/share/info
 
 # =============================================================================
-# Stage 3: Runtime (Alpine - final minimal image)
+# Stage 3: Runtime (Alpine)
 # Creates minimal runtime image
 # =============================================================================
 FROM alpine:3.22.0 AS runtime

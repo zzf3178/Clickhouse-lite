@@ -1,0 +1,28 @@
+# Base image with Clang compiler and build dependencies
+# This avoids re-downloading packages on every build
+FROM alpine:3.22.0
+
+# Install all build dependencies
+RUN apk add --no-cache \
+    build-base \
+    cmake \
+    clang \
+    clang-extra-tools \
+    lld \
+    icu-dev \
+    jemalloc-dev \
+    zstd-dev \
+    lz4-dev \
+    poco-dev \
+    openssl-dev \
+    nasm \
+    python3 \
+    bash
+
+# Verify installations
+RUN which clang && clang --version && \
+    which cmake && cmake --version && \
+    which ninja || echo "Ninja not found, will use make"
+
+LABEL description="Alpine 3.22.0 with Clang and ClickHouse build dependencies"
+LABEL version="1.0"
