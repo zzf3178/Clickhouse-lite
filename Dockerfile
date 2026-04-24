@@ -1,38 +1,41 @@
 # Multi-stage build for minimal ClickHouse image for log analysis
 # Target size: ≤250MB
-# ClickHouse version: 25.8.18
-# Base image: Alpine 3.22.0
+# ClickHouse version: v25.8.18.1-lts
+# Build in Ubuntu, Runtime in Alpine
 
 # =============================================================================
-# Stage 1: Builder
+# Stage 1: Builder (Ubuntu for better network connectivity)
 # Compiles ClickHouse with minimal features
 # =============================================================================
-FROM alpine:3.22.0 AS builder
+FROM ubuntu:22.04 AS builder
+
+# Avoid interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
 
 # Install build dependencies
-RUN --network=host apk add --no-cache \
-    build-base \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     cmake \
-    gcc \
-    g++ \
     git \
     libicu-dev \
     libjemalloc-dev \
     libzstd-dev \
     liblz4-dev \
-    poco-dev \
-    openssl-dev \
-    libarrow-dev \
+    libpoco-dev \
+    libssl-dev \
     nasm \
     python3 \
-    bash
+    python3-pip \
+    && rm -rf /var/lib/apt/lists/*
 
 # Set working directory
 WORKDIR /build
 
-# Clone and build ClickHouse 25.8.18
-RUN --network=host git clone --branch v25.8.18 --depth 1 https://github.com/ClickHouse/ClickHouse.git && \
-    cd ClickHouse && \
+# Copy local ClickHouse source code
+COPY ClickHouse/ ClickHouse
+
+# Build ClickHouse v25.8.18.1-lts
+RUN cd ClickHouse && \
     mkdir -p build && cd build && \
     cmake .. \
         -DCMAKE_BUILD_TYPE=Release \
@@ -55,28 +58,26 @@ RUN --network=host git clone --branch v25.8.18 --depth 1 https://github.com/Clic
         -DENABLE_CLICKHOUSE_CLIENT_BINARY=ON \
         -DCMAKE_INSTALL_PREFIX=/usr && \
     make -j$(nproc) && \
-    make install DESTDIR=/output && \
-    rm -rf /build/ClickHouse && \
-    rm -rf /var/cache/apk/*
+    make install DESTDIR=/output
 
 # =============================================================================
-# Stage 2: Filter
+# Stage 2: Filter (Alpine - minimal runtime)
 # Copies only essential dependencies and strips binaries
 # =============================================================================
 FROM alpine:3.22.0 AS filter
 
-# Install runtime-only dependencies (no build tools)
-RUN --network=none apk add --no-cache \
+# Install runtime-only dependencies
+RUN apk add --no-cache \
     libstdc++ \
     libgcc \
-    libzstd \
-    liblz4 \
-    libjemalloc \
-    poco-ssl \
+    zstd-libs \
+    lz4-libs \
+    jemalloc \
+    poco \
     openssl \
     bash
 
-# Copy build artifacts
+# Copy build artifacts from Ubuntu builder
 COPY --from=builder /output /clickhouse
 
 # Copy build scripts for dependency filtering
@@ -92,19 +93,19 @@ RUN cd /clickhouse && \
     rm -rf usr/share/doc usr/share/man usr/share/locale usr/share/info
 
 # =============================================================================
-# Stage 3: Runtime
+# Stage 3: Runtime (Alpine - final minimal image)
 # Creates minimal runtime image
 # =============================================================================
 FROM alpine:3.22.0 AS runtime
 
 # Install ONLY essential runtime libraries
-RUN --network=none apk add --no-cache \
+RUN apk add --no-cache \
     libstdc++ \
     libgcc \
-    libzstd \
-    liblz4 \
-    libjemalloc \
-    poco-ssl \
+    zstd-libs \
+    lz4-libs \
+    jemalloc \
+    poco \
     openssl \
     tzdata && \
     rm -rf /var/cache/apk/*

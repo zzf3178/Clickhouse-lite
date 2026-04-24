@@ -25,6 +25,7 @@ tests/
 # Build artifacts (in workspace)
 build/
 dist/
+build-output/
 
 # IDE files
 .vscode/

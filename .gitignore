@@ -1,0 +1,26 @@
+# Build artifacts
+build-output/
+ClickHouse/
+
+# Temporary files
+*.tmp
+*.swp
+*.swo
+*~
+
+# IDE files
+.vscode/
+.idea/
+*.iml
+
+# Docker files
+Dockerfile.fast
+Dockerfile.local
+
+# Documentation drafts
+BUILD_GUIDE.md
+GITHUB_SETUP.md
+NETWORK_FIX.md
+
+# Local scripts
+scripts/local-build.sh

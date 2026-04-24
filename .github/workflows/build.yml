@@ -1,0 +1,104 @@
+name: Build Minimal ClickHouse Image
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'Dockerfile'
+      - 'docker/**'
+      - '.github/workflows/build.yml'
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # Allow manual trigger
+
+env:
+  IMAGE_NAME: clickhouse-minimal
+  IMAGE_TAG: 25.8.18
+  CH_VERSION: v25.8.18.1-lts
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Download ClickHouse source
+      run: |
+        cd /tmp
+        git clone --depth 1 --branch ${{ env.CH_VERSION }} https://github.com/ClickHouse/ClickHouse.git
+        echo "ClickHouse source downloaded"
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build Docker image
+      run: |
+        docker buildx build \
+          --platform linux/amd64 \
+          --tag ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} \
+          --file Dockerfile \
+          --load \
+          .
+
+    - name: Test ClickHouse server
+      run: |
+        docker run -d --name clickhouse-test \
+          -p 9000:9000 \
+          -p 8123:8123 \
+          -p 8443:8443 \
+          ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+        echo "Waiting for ClickHouse to start..."
+        sleep 30
+
+        echo "Testing HTTP interface..."
+        curl -f http://localhost:8123/ping || exit 1
+
+        echo "Testing native client..."
+        docker exec clickhouse-test clickhouse-client --query "SELECT 1" || exit 1
+
+        echo "Cleaning up..."
+        docker stop clickhouse-test
+        docker rm clickhouse-test
+
+    - name: Check image size
+      run: |
+        SIZE=$(docker images ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} --format '{{.Size}}')
+        SIZE_MB=$((SIZE / 1024 / 1024))
+        echo "Image size: ${SIZE_MB}MB"
+
+        if [ $SIZE_MB -gt 250 ]; then
+          echo "❌ Image size (${SIZE_MB}MB) exceeds 250MB limit!"
+          exit 1
+        else
+          echo "✅ Image size (${SIZE_MB}MB) meets ≤250MB requirement!"
+        fi
+
+    - name: Log in to GitHub Container Registry
+      if: github.event_name != 'pull_request'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Push to GitHub Container Registry
+      if: github.event_name != 'pull_request'
+      run: |
+        docker tag ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} \
+          ghcr.io/${{ github.repository }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+        docker push \
+          ghcr.io/${{ github.repository }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+    - name: Generate summary
+      if: always()
+      run: |
+        echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "- **Image**: ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}" >> $GITHUB_STEP_SUMMARY
+        echo "- **ClickHouse Version**: ${{ env.CH_VERSION }}" >> $GITHUB_STEP_SUMMARY
+        echo "- **Platform**: linux/amd64" >> $GITHUB_STEP_SUMMARY
+        echo "- **Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
